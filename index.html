@@ -1,0 +1,232 @@
+<meta name='viewport' content='width=device-width, initial-scale=1'/><!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crypto Weapon Game</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        body {
+            background: linear-gradient(135deg, #121214, #1a1a2e);
+            color: white;
+            font-family: 'Arial', sans-serif;
+            text-align: center;
+            margin: 0;
+            padding: 20px;
+        }
+        .header {
+            display: flex;
+            justify-content: space-between;
+            background: rgba(255, 255, 255, 0.05);
+            padding: 15px;
+            border-radius: 15px;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+        }
+        .balance {
+            color: #ffd700;
+            font-size: 20px;
+            font-weight: bold;
+        }
+        .game-card {
+            background: #222240;
+            border: 2px solid #3d3d75;
+            border-radius: 20px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        button {
+            background: linear-gradient(90deg, #ff416c, #ff4b2b);
+            color: white;
+            border: none;
+            padding: 12px 25px;
+            font-size: 16px;
+            font-weight: bold;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+        button:hover { transform: scale(1.05); }
+        input {
+            padding: 10px;
+            border-radius: 8px;
+            border: none;
+            width: 60%;
+            margin-right: 10px;
+        }
+        /* Crash o'yini grafiki uchun */
+        #crash-chart {
+            font-size: 35px;
+            font-weight: bold;
+            color: #00ffcc;
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Sarlavha va Balans -->
+    <div class="header">
+        <div id="username">Foydalanuvchi</div>
+        <div class="balance">💰 Tangalar: <span id="balance-val">0</span></div>
+    </div>
+
+    <!-- 1. KEYS OCHISH (CASE OPEN) -->
+    <div class="game-card">
+        <h3>🧰 Omad Keysi (Narxi: 5 Tanga)</h3>
+        <p>Ichida 10 xil qurol bor (Ultimate 3%, Epic 10%, Basic 87%)</p>
+        <div id="case-result" style="font-size: 18px; margin: 15px; color: #ffeb3b;"></div>
+        <button onclick="openCase()">KEYS OCHISH</button>
+    </div>
+
+    <!-- 2. CRASH O'YINI -->
+    <div class="game-card">
+        <h3>🚀 Crash (Chiziq o'yini)</h3>
+        <p>Tikish: 10 Tanga. Chiziq qulashidan oldin STOP tugmasini bosing!</p>
+        <div id="crash-chart">1.00x</div>
+        <button id="crash-btn" onclick="startCrash()">O'yinni Boshlash</button>
+    </div>
+
+    <!-- 3. KARTA VA RAQAM TOPISH -->
+    <div class="game-card">
+        <h3>🃏 Baxtli Kartochka</h3>
+        <p>2 xonali son yozing (Masalan: 23). Har bir karta 3 tanga.</p>
+        <input type="number" id="lucky-num" placeholder="Raqam yozing (10-99)">
+        <br><br>
+        <button onclick="playCards()">Kartalarni tekshirish</button>
+        <p id="card-result"></p>
+    </div>
+
+    <!-- PROMOCOD -->
+    <div class="game-card">
+        <h3>🎟 Promokod</h3>
+        <input type="text" id="promo-input" placeholder="BEKUZ">
+        <button onclick="activatePromo()">Kiritish</button>
+        <p id="promo-msg"></p>
+    </div>
+
+    <script>
+        // Telegram WebApp ma'lumotlarini olish
+        const tg = window.Telegram.WebApp;
+        tg.expand(); // Ilovani to'liq ekranga ochish
+
+        const urlParams = new URLSearchParams(window.location.search);
+        const userId = urlParams.get('user_id') || 123456; // Test uchun default ID
+        const BACKEND_URL = "http://localhost:8000"; // Serveringiz manzili
+
+        let balance = 0;
+
+        // Ma'lumotlarni yuklash
+        async function loadUserData() {
+            let response = await fetch(`${BACKEND_URL}/api/user/${userId}`);
+            let data = await response.json();
+            document.getElementById('username').innerText = data.name || "Foydalanuvchi";
+            balance = data.balance;
+            document.getElementById('balance-val').innerText = balance;
+        }
+        loadUserData();
+
+        // 1. Keys Ochish Funksiyasi
+        async function openCase() {
+            if(balance < 5) { alert("Mablag' yetarli emas!"); return; }
+            let response = await fetch(`${BACKEND_URL}/api/open-case`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({user_id: userId})
+            });
+            let data = await response.json();
+            if(data.success) {
+                document.getElementById('case-result').innerHTML = `🎉 Chiqdi: <b>[${data.rarity}] ${data.weapon}</b><br>+${data.reward} Tanga berildi!`;
+                balance = data.new_balance;
+                document.getElementById('balance-val').innerText = balance;
+            } else {
+                alert(data.message);
+            }
+        }
+
+        // 2. Crash O'yini mantiqi
+        let crashInterval;
+        let currentMultiplier = 1.00;
+        let isPlayingCrash = false;
+
+        function startCrash() {
+            if(balance < 10) { alert("Kamida 10 tanga kerak!"); return; }
+            
+            if(!isPlayingCrash) {
+                // O'yin boshlandi, balansdan pul yechamiz
+                balance -= 10;
+                document.getElementById('balance-val').innerText = balance;
+                isPlayingCrash = true;
+                currentMultiplier = 1.00;
+                document.getElementById('crash-btn').innerText = "❌ STOP (Pulni olish)";
+                document.getElementById('crash-btn').style.background = "orange";
+                
+                let crashPoint = (Math.random() * (10.99 - 1.01) + 1.01).toFixed(2);
+                
+                crashInterval = setInterval(() => {
+                    currentMultiplier += 0.05;
+                    document.getElementById('crash-chart').innerText = currentMultiplier.toFixed(2) + "x";
+                    
+                    if(currentMultiplier >= crashPoint) {
+                        clearInterval(crashInterval);
+                        document.getElementById('crash-chart').innerText = "💥 PORTLADI (" + crashPoint + "x)";
+                        document.getElementById('crash-btn').innerText = "O'yinni Boshlash";
+                        document.getElementById('crash-btn').style.background = "";
+                        isPlayingCrash = false;
+                    }
+                }, 100);
+            } else {
+                // Foydalanuvchi STOP tugmasini vaqtida bosdi
+                clearInterval(crashInterval);
+                let wonAmount = Math.floor(10 * currentMultiplier);
+                balance += wonAmount;
+                document.getElementById('balance-val').innerText = balance;
+                alert(`💰 Yutdingiz! Siz o'yinni ${currentMultiplier.toFixed(2)}x da to'xtatdingiz va ${wonAmount} tanga oldingiz!`);
+                document.getElementById('crash-btn').innerText = "O'yinni Boshlash";
+                document.getElementById('crash-btn').style.background = "";
+                isPlayingCrash = false;
+            }
+        }
+
+        // 3. Karta o'yini
+        function playCards() {
+            let userNum = parseInt(document.getElementById('lucky-num').value);
+            if(isNaN(userNum) || userNum < 10 || userNum > 99) {
+                alert("Iltimos, 2 xonali son kiriting (10-99)!");
+                return;
+            }
+            if(balance < 6) { alert("Sizda kamida 2 ta karta uchun pul bo'lishi kerak (6 tanga)!"); return; }
+
+            // 2 ta karta sotib olindi, pullar yechiladi
+            balance -= 6; 
+
+            let card1 = Math.floor(Math.random() * 90) + 10;
+            let card2 = Math.floor(Math.random() * 90) + 10;
+
+            if(userNum === card1 || userNum === card2) {
+                balance += 10;
+                document.getElementById('card-result').innerHTML = `🤩 Omad! Kartalarda: [${card1}] va [${card2}] chiqdi. Siz kiritgan son bor! +10 Tanga!`;
+            } else {
+                document.getElementById('card-result').innerHTML = `😢 Yutqazdingiz. Kartalarda: [${card1}] va [${card2}] chiqdi. Siz kiritgan son yo'q.`;
+            }
+            document.getElementById('balance-val').innerText = balance;
+        }
+
+        // Promokod funksiyasi
+        async function activatePromo() {
+            let code = document.getElementById('promo-input').value;
+            let response = await fetch(`${BACKEND_URL}/api/promocode`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({user_id: userId, code: code})
+            });
+            let data = await response.json();
+            document.getElementById('promo-msg').innerText = data.message;
+            if(data.success) {
+                balance = data.new_balance;
+                document.getElementById('balance-val').innerText = balance;
+            }
+        }
+    </script>
+</body>
+</html>
